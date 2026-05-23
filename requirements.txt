@@ -1,0 +1,17 @@
+# ATS System — Python Dependencies
+# Run: pip install -r requirements.txt
+
+# FastAPI web framework + ASGI server
+fastapi>=0.111.0
+uvicorn[standard]>=0.29.0
+python-multipart>=0.0.9
+
+# Google Gemini AI (new SDK preferred, legacy as fallback)
+google-genai>=0.8.0
+google-generativeai>=0.7.0
+
+# PDF text extraction
+pdfplumber>=0.11.0
+
+# Environment variable management
+python-dotenv>=1.0.0

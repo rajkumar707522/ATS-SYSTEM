@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ATS System | AI Resume Scanner</title>
+    <link rel="stylesheet" href="/static/style.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Outfit:wght@400;600;800;900&display=swap" rel="stylesheet">
+</head>
+<body>
+    <div class="glow-bg"></div>
+
+    <header>
+        <div class="logo">🎯 ATS System</div>
+        <p class="tagline">AI-Powered Resume Analysis — Google Gemini</p>
+    </header>
+
+    <main>
+        <!-- ── INPUT SECTION ── -->
+        <section id="input-section" class="glass-card fade-in">
+            <form id="analyze-form" novalidate>
+                <div class="input-grid">
+                    <div class="input-group">
+                        <label for="job-description">📝 Job Description</label>
+                        <textarea id="job-description" name="job_description"
+                            placeholder="Paste the full job description here (minimum 50 characters)..."
+                            required></textarea>
+                    </div>
+
+                    <div class="input-group">
+                        <label>📄 Upload Resume (PDF)</label>
+                        <div class="file-upload-wrapper" id="file-drop-zone">
+                            <div class="upload-icon">📤</div>
+                            <p id="file-name-display">Click to upload or drag &amp; drop your PDF</p>
+                            <p style="font-size:0.8rem;color:#666;margin-top:4px">Max 10 MB · PDF only</p>
+                            <input type="file" id="resume-file" name="resume" accept="application/pdf" required>
+                        </div>
+                    </div>
+                </div>
+
+                <button type="submit" id="analyze-btn" class="glow-btn">
+                    <span class="btn-text">🚀 Analyze Resume with AI</span>
+                    <span class="spinner hidden"></span>
+                </button>
+            </form>
+            <div id="error-message" class="error-msg hidden"></div>
+        </section>
+
+        <!-- ── LOADING SECTION ── -->
+        <section id="loading-section" class="hidden">
+            <div class="loader"></div>
+            <p class="loading-text">Our AI is analyzing your resume...</p>
+            <p id="loading-steps" class="loading-step-text">📄 Extracting resume text...</p>
+        </section>
+
+        <!-- ── RESULTS DASHBOARD ── -->
+        <section id="results-dashboard" class="hidden">
+            <div class="dashboard-header">
+                <h2 class="dashboard-title">📊 Analysis Results</h2>
+                <p id="file-meta" class="file-meta-badge"></p>
+                <div class="dashboard-actions">
+                    <button id="download-btn" class="action-btn download-btn">📥 Download Report</button>
+                    <button id="analyze-again-btn" class="action-btn">🔄 Analyze Again</button>
+                </div>
+            </div>
+
+            <!-- Top Cards -->
+            <div class="dashboard-grid">
+                <!-- Score Card -->
+                <div class="glass-card score-card slide-up">
+                    <h3 class="card-title">ATS Match Score</h3>
+                    <div class="score-circle">
+                        <svg viewBox="0 0 36 36" class="circular-chart">
+                            <path class="circle-bg"
+                                d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"/>
+                            <path class="circle" id="score-circle-path"
+                                stroke-dasharray="0, 100"
+                                d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"/>
+                            <text x="18" y="20.35" class="percentage" id="score-text">0%</text>
+                        </svg>
+                    </div>
+                    <p id="score-label" class="score-label">Calculating...</p>
+                </div>
+
+                <!-- Summary Card -->
+                <div class="glass-card summary-card slide-up delay-1">
+                    <h3 class="card-title">📋 AI Summary</h3>
+                    <p id="resume-summary"></p>
+                    <hr>
+                    <h4 class="sub-title">💡 Verdict</h4>
+                    <p id="overall-verdict"></p>
+                </div>
+
+                <!-- Strengths / Weaknesses -->
+                <div class="glass-card sw-card slide-up delay-2">
+                    <div class="sw-grid">
+                        <div>
+                            <h4 class="sub-title green">✅ Strengths</h4>
+                            <ul id="strengths-list" class="styled-list"></ul>
+                        </div>
+                        <div>
+                            <h4 class="sub-title orange">⚠️ Weaknesses</h4>
+                            <ul id="weaknesses-list" class="styled-list"></ul>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tab Panel -->
+            <div class="tabs-container glass-card slide-up delay-3">
+                <div class="tab-buttons">
+                    <button type="button" class="tab-btn active" data-tab="keywords">🔑 Keywords</button>
+                    <button type="button" class="tab-btn" data-tab="skills">🛠️ Skills</button>
+                    <button type="button" class="tab-btn" data-tab="improvements">🚀 Improvements</button>
+                    <button type="button" class="tab-btn" data-tab="interview">🎤 Interview</button>
+                </div>
+
+                <div class="tab-content">
+                    <!-- Keywords Tab -->
+                    <div id="keywords" class="tab-pane active">
+                        <div class="keyword-stats">
+                            <div class="stat-box">
+                                <span class="stat-label">Keyword Match</span>
+                                <span class="stat-value" id="kw-match-text">0%</span>
+                            </div>
+                        </div>
+                        <h4 class="sub-title orange">⚡ Critical Missing</h4>
+                        <div class="badge-container" id="critical-missing"></div>
+                        <h4 class="sub-title red">❌ Missing Keywords</h4>
+                        <div class="badge-container" id="missing-keywords"></div>
+                        <h4 class="sub-title green">✅ Present Keywords</h4>
+                        <div class="badge-container" id="present-keywords"></div>
+                    </div>
+
+                    <!-- Skills Tab -->
+                    <div id="skills" class="tab-pane hidden">
+                        <div class="skills-grid" id="skills-grid-container"></div>
+                    </div>
+
+                    <!-- Improvements Tab -->
+                    <div id="improvements" class="tab-pane hidden">
+                        <h4 class="sub-title purple">⚡ Immediate Actions</h4>
+                        <div id="immediate-actions" class="action-list"></div>
+
+                        <h4 class="sub-title purple">📚 Skills to Learn</h4>
+                        <div id="skills-to-learn" class="learn-list"></div>
+
+                        <h4 class="sub-title purple">🎨 Resume Formatting Tips</h4>
+                        <ul id="formatting-tips" class="styled-list tip-list"></ul>
+
+                        <div class="career-path">
+                            <h4 class="sub-title purple">🌟 Career Path Suggestion</h4>
+                            <p id="career-path-text"></p>
+                        </div>
+                    </div>
+
+                    <!-- Interview Tab -->
+                    <div id="interview" class="tab-pane hidden">
+                        <h4 class="sub-title orange">💻 Technical Questions</h4>
+                        <div id="technical-questions" class="question-list"></div>
+
+                        <h4 class="sub-title orange">🤝 Behavioral Questions (STAR)</h4>
+                        <div id="behavioral-questions" class="question-list"></div>
+
+                        <h4 class="sub-title green">❓ Questions to Ask Interviewer</h4>
+                        <ul id="questions-to-ask" class="styled-list tip-list"></ul>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <script src="/static/script.js"></script>
+</body>
+</html>
