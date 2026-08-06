@@ -20,7 +20,7 @@ import io
 from dotenv import load_dotenv
 
 from utils.pdf_reader import extract_text_from_pdf, get_pdf_metadata
-from utils.gemini_helper import call_gemini
+from utils.groq_helper import call_groq
 from utils.ats_calculator import generate_text_report
 from utils.prompts import (
     get_resume_review_prompt,
@@ -34,7 +34,7 @@ load_dotenv()
 
 app = FastAPI(
     title="ATS System API",
-    description="AI-Powered Resume Analysis using Google Gemini",
+    description="AI-Powered Resume Analysis using Groq AI (Llama 3)",
     version="2.0.0",
 )
 
@@ -137,14 +137,14 @@ async def analyze_resume(
 
     for key, prompt in analysis_tasks:
         try:
-            results[key] = call_gemini(prompt)
+            results[key] = call_groq(prompt)
         except Exception as e:
             errors[key] = str(e)
             results[key] = {}
 
     # If the critical review analysis failed, return an error
     if not results.get("review"):
-        error_detail = errors.get("review", "Unknown Gemini error")
+        error_detail = errors.get("review", "Unknown Groq error")
         raise HTTPException(
             status_code=502,
             detail=f"AI analysis failed: {error_detail}"

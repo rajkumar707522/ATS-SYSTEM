@@ -6,9 +6,8 @@ fastapi>=0.111.0
 uvicorn[standard]>=0.29.0
 python-multipart>=0.0.9
 
-# Google Gemini AI (new SDK preferred, legacy as fallback)
-google-genai>=0.8.0
-google-generativeai>=0.7.0
+# Groq AI SDK (Llama 3 via Groq API — free tier, high rate limits)
+groq>=0.9.0
 
 # PDF text extraction
 pdfplumber>=0.11.0
