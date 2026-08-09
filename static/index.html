@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ATS System | AI Resume Scanner</title>
-    <link rel="stylesheet" href="/static/style.css">
+    <link rel="stylesheet" href="style.css">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Outfit:wght@400;600;800;900&display=swap" rel="stylesheet">
 </head>
 <body>
@@ -12,7 +12,12 @@
 
     <header>
         <div class="logo">🎯 ATS System</div>
-        <p class="tagline">AI-Powered Resume Analysis — Google Gemini</p>
+        <p class="tagline">AI-Powered Resume Analysis — Groq Llama 3</p>
+        <div class="api-status-bar">
+            <span id="api-status-dot" class="status-dot"></span>
+            <span id="api-status-text">Checking backend status...</span>
+            <button type="button" id="config-api-btn" class="api-config-btn">⚙️ Settings</button>
+        </div>
     </header>
 
     <main>
@@ -170,6 +175,24 @@
         </section>
     </main>
 
-    <script src="/static/script.js"></script>
+    <!-- ── BACKEND API SETTINGS MODAL ── -->
+    <div id="api-modal" class="modal-overlay hidden">
+        <div class="glass-card modal-card">
+            <div class="modal-header">
+                <h3 class="card-title" style="margin:0">⚙️ Backend API Configuration</h3>
+                <button type="button" id="close-modal-btn" class="modal-close">&times;</button>
+            </div>
+            <p style="font-size:0.88rem;color:#aaa;margin-bottom:12px">
+                Set your Python FastAPI backend server URL. If running locally, use <code>http://localhost:8000</code>.
+            </p>
+            <label for="api-url-input" style="font-size:0.85rem;color:#fff;font-weight:600">Backend API URL:</label>
+            <input type="url" id="api-url-input" class="input-text" placeholder="http://localhost:8000" value="http://localhost:8000">
+            <div style="display:flex;gap:10px;justify-content:flex-end">
+                <button type="button" id="save-api-btn" class="action-btn download-btn">Save & Check</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="script.js"></script>
 </body>
 </html>

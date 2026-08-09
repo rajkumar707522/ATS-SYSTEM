@@ -470,3 +470,88 @@ input[type="file"] {
 }
 
 .fade-in { animation: fadeIn 0.5s forwards; }
+
+/* ── API Status Bar & Modal ────────────────────────────────────── */
+.api-status-bar {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: rgba(26, 26, 46, 0.8);
+    border: 1px solid var(--glass-border);
+    padding: 6px 16px;
+    border-radius: 20px;
+    font-size: 0.85rem;
+    color: var(--text-muted);
+    margin-top: 10px;
+}
+.status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background-color: #ff8888;
+    display: inline-block;
+}
+.status-dot.online {
+    background-color: var(--green);
+    box-shadow: 0 0 8px var(--green);
+}
+.api-config-btn {
+    background: transparent;
+    border: 1px solid var(--glass-border);
+    color: var(--purple);
+    padding: 2px 8px;
+    border-radius: 6px;
+    font-size: 0.75rem;
+    cursor: pointer;
+    margin-left: 6px;
+    transition: all 0.2s;
+}
+.api-config-btn:hover {
+    background: rgba(108, 99, 255, 0.2);
+    color: #fff;
+}
+
+.modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.75);
+    backdrop-filter: blur(5px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+}
+.modal-card {
+    max-width: 500px;
+    width: 90%;
+}
+.modal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 16px;
+}
+.modal-close {
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    font-size: 1.5rem;
+    cursor: pointer;
+}
+.modal-close:hover { color: #fff; }
+.input-text {
+    width: 100%;
+    padding: 12px;
+    background: rgba(0, 0, 0, 0.3);
+    border: 1px solid var(--glass-border);
+    border-radius: 8px;
+    color: #fff;
+    font-size: 0.95rem;
+    margin-top: 8px;
+    margin-bottom: 16px;
+}
+.input-text:focus {
+    outline: none;
+    border-color: var(--primary);
+}
+

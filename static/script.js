@@ -1,12 +1,6 @@
 /**
  * script.js — ATS System Frontend
- * Fixed bugs:
- *   - Score circle animation didn't reset between analyses
- *   - No download report button
- *   - Error details not shown clearly
- *   - Tab state persisted incorrectly after re-analysis
- *   - Drag-and-drop didn't validate PDF type
- *   - Missing "Analyze Again" button after results
+ * Compatible with FastAPI backend & GitHub Pages
  */
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -26,8 +20,78 @@ document.addEventListener('DOMContentLoaded', () => {
     const downloadBtn     = document.getElementById('download-btn');
     const analyzeAgainBtn = document.getElementById('analyze-again-btn');
 
+    // API Modal & Status refs
+    const apiModal        = document.getElementById('api-modal');
+    const configApiBtn    = document.getElementById('config-api-btn');
+    const closeModalBtn   = document.getElementById('close-modal-btn');
+    const saveApiBtn      = document.getElementById('save-api-btn');
+    const apiUrlInput     = document.getElementById('api-url-input');
+    const apiStatusDot    = document.getElementById('api-status-dot');
+    const apiStatusText   = document.getElementById('api-status-text');
+
     // Store report text for download
     let currentReportText = '';
+
+    // ── API Base URL Helper ────────────────────────────────────────
+    function getApiBaseUrl() {
+        const saved = localStorage.getItem('ATS_BACKEND_URL');
+        if (saved && saved.trim()) return saved.trim().replace(/\/+$/, '');
+        if (window.BACKEND_URL) return window.BACKEND_URL.trim().replace(/\/+$/, '');
+        if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' || window.location.port === '8000') {
+            return '';
+        }
+        return 'http://localhost:8000';
+    }
+
+    async function checkApiHealth() {
+        const baseUrl = getApiBaseUrl();
+        const displayUrl = baseUrl || 'http://localhost:8000';
+        if (apiStatusText) apiStatusText.textContent = `Backend: ${displayUrl}`;
+        
+        try {
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 4000);
+            const res = await fetch(`${baseUrl}/api/health`, { method: 'GET', signal: controller.signal });
+            clearTimeout(timeoutId);
+            if (res.ok) {
+                if (apiStatusDot) apiStatusDot.className = 'status-dot online';
+                if (apiStatusText) apiStatusText.textContent = `Online: ${displayUrl}`;
+                return true;
+            }
+        } catch (e) {}
+
+        if (apiStatusDot) apiStatusDot.className = 'status-dot';
+        if (apiStatusText) apiStatusText.textContent = `Offline: ${displayUrl}`;
+        return false;
+    }
+
+    // Modal controls
+    if (configApiBtn) {
+        configApiBtn.addEventListener('click', () => {
+            if (apiUrlInput) apiUrlInput.value = getApiBaseUrl() || 'http://localhost:8000';
+            if (apiModal) apiModal.classList.remove('hidden');
+        });
+    }
+    if (closeModalBtn) {
+        closeModalBtn.addEventListener('click', () => {
+            if (apiModal) apiModal.classList.add('hidden');
+        });
+    }
+    if (saveApiBtn) {
+        saveApiBtn.addEventListener('click', async () => {
+            const val = apiUrlInput.value.trim();
+            if (val) {
+                localStorage.setItem('ATS_BACKEND_URL', val);
+            } else {
+                localStorage.removeItem('ATS_BACKEND_URL');
+            }
+            if (apiModal) apiModal.classList.add('hidden');
+            await checkApiHealth();
+        });
+    }
+
+    // Check health on start
+    checkApiHealth();
 
     // ── Drag-and-Drop ─────────────────────────────────────────────
     ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(evt =>
@@ -108,7 +172,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
             try {
-                const response = await fetch('/api/download-report', {
+                const apiBase = getApiBaseUrl();
+
+                const response = await fetch(`${apiBase}/api/download-report`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -195,9 +261,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
         try {
             const formData = new FormData(form);
-            const response = await fetch('/api/analyze', {
+            const apiBase = getApiBaseUrl();
+
+            const response = await fetch(`${apiBase}/api/analyze`, {
                 method: 'POST',
                 body: formData,
+            }).catch(() => {
+                throw new Error('Could not connect to Python backend server. Please ensure "python main.py" is running locally at http://localhost:8000 or deploy your backend on Render.');
             });
 
             const data = await response.json();

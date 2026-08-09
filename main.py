@@ -51,13 +51,23 @@ os.makedirs("reports", exist_ok=True)
 
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
+# Serve root CSS and JS assets if requested directly
+@app.get("/style.css")
+async def serve_css():
+    path = "style.css" if os.path.exists("style.css") else "static/style.css"
+    return FileResponse(path, media_type="text/css")
+
+@app.get("/script.js")
+async def serve_js():
+    path = "script.js" if os.path.exists("script.js") else "static/script.js"
+    return FileResponse(path, media_type="application/javascript")
 
 @app.get("/")
 async def serve_index():
-    """Serve the main frontend."""
-    index_path = "static/index.html"
+    """Serve the main frontend UI."""
+    index_path = "index.html" if os.path.exists("index.html") else "static/index.html"
     if not os.path.exists(index_path):
-        raise HTTPException(status_code=404, detail="Frontend not found. Ensure static/index.html exists.")
+        raise HTTPException(status_code=404, detail="Frontend not found.")
     return FileResponse(index_path)
 
 
