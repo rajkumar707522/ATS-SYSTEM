@@ -109,10 +109,18 @@ def call_groq(prompt: str, max_retries: int = 2) -> dict:
                     continue
                 break
 
+    err_msg = str(last_error).lower() if last_error else ""
+    if "rate_limit" in err_msg or "429" in err_msg or "quota" in err_msg:
+        raise RuntimeError(
+            "Groq API Quota / Rate Limit Reached! Your Groq API key has exceeded its free limit. "
+            "Please update your key in ⚙️ Set API Key in the UI with a new key from another Groq account (or try Demo Mode)."
+        )
+
     raise RuntimeError(
         f"All Groq models failed. Last error: {last_error}\n"
         f"Models tried: {', '.join(GROQ_MODELS)}"
     )
+
 
 
 def _parse_json(raw_text: str) -> dict:

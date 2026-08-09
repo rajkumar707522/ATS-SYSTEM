@@ -81,12 +81,14 @@ document.addEventListener('DOMContentLoaded', () => {
         const val = apiKeyInput?.value.trim() || '';
         if (val) {
             localStorage.setItem('GROQ_API_KEY', val);
+            hideError();
         } else {
             localStorage.removeItem('GROQ_API_KEY');
         }
         apiModal?.classList.add('hidden');
         updateApiStatus();
     });
+
 
     clearApiBtn?.addEventListener('click', () => {
         localStorage.removeItem('GROQ_API_KEY');
@@ -162,15 +164,21 @@ document.addEventListener('DOMContentLoaded', () => {
                 });
 
                 if (res.status === 401) {
-                    throw new Error('Invalid Groq API key. Please update your key in ⚙️ Set API Key.');
+                    throw new Error('Invalid Groq API key. Click ⚙️ Set API Key to enter a key from another Groq account.');
                 }
                 if (res.status === 429) {
-                    lastError = new Error('Rate limit hit on ' + model);
+                    const errJson = await res.json().catch(() => ({}));
+                    const msg = errJson.error?.message || ('Rate limit hit on ' + model);
+                    lastError = new Error('QUOTA_EXCEEDED: ' + msg);
                     continue; // Try next model
                 }
                 if (!res.ok) {
                     const errJson = await res.json().catch(() => ({}));
-                    lastError = new Error(errJson.error?.message || `HTTP ${res.status}`);
+                    const errMsg = errJson.error?.message || `HTTP ${res.status}`;
+                    if (errMsg.toLowerCase().includes('quota') || errMsg.toLowerCase().includes('rate')) {
+                        throw new Error('QUOTA_EXCEEDED: ' + errMsg);
+                    }
+                    lastError = new Error(errMsg);
                     continue;
                 }
 
@@ -181,13 +189,21 @@ document.addEventListener('DOMContentLoaded', () => {
                 return parseGroqJson(rawText);
 
             } catch (err) {
-                if (err.message.includes('Invalid Groq API key')) throw err;
+                if (err.message.includes('Invalid Groq API key') || err.message.includes('QUOTA_EXCEEDED')) throw err;
                 lastError = err;
             }
         }
 
+        if (lastError && (lastError.message.includes('QUOTA_EXCEEDED') || lastError.message.toLowerCase().includes('rate limit') || lastError.message.toLowerCase().includes('quota'))) {
+            throw new Error(
+                '⚠️ Groq API Quota / Rate Limit Reached! Your Groq API key has exceeded its free limit. ' +
+                'Click ⚙️ Set API Key above to paste a key from another Groq account (or click ⚡ Try Demo Mode).'
+            );
+        }
+
         throw lastError || new Error('All Groq models failed. Please try again.');
     }
+
 
     function parseGroqJson(raw) {
         if (!raw) throw new Error('Empty response from AI.');
@@ -762,15 +778,28 @@ CRITICAL INSTRUCTION: Return ONLY a raw JSON object. No markdown, no \`\`\`json 
             window.scrollTo({ top: dashboard.offsetTop - 20, behavior: 'smooth' });
 
         } catch (err) {
-
             stopLoadingAnimation();
             loadingSection.classList.add('hidden');
             inputSection.classList.remove('hidden');
-            showError(err.message || 'An unexpected error occurred.');
+            const msg = err.message || 'An unexpected error occurred.';
+            showError(msg);
+
+            // Auto-open modal on API key or quota/rate limit errors so user can paste new key from another account
+            if (msg.includes('Quota') || msg.includes('Rate Limit') || msg.includes('API key') || msg.includes('QUOTA_EXCEEDED')) {
+                setTimeout(() => {
+                    apiModal?.classList.remove('hidden');
+                    if (apiKeyInput) {
+                        apiKeyInput.value = '';
+                        apiKeyInput.placeholder = 'Paste your new gsk_xxxxxxxx key from another Groq account';
+                        apiKeyInput.focus();
+                    }
+                }, 500);
+            }
         } finally {
             setButtonLoading(false);
         }
     });
+
 
     // ── Text Report Builder ───────────────────────────────────────
     function buildTextReport(jd, results, meta) {
