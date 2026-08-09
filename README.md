@@ -14,8 +14,11 @@
 | 🛠️ Skills Extraction | Categorized technical skills map |
 | 💡 Improvement Tips | Actionable resume enhancement advice |
 | 🎤 Interview Prep | AI-generated technical & behavioral questions |
+| ⚡ Demo Mode | Try sample analysis instantly without an API key |
+| 🧪 Key Tester | Test your Groq API key validity in 1 click |
 | 📥 Report Download | Full analysis as a downloadable .txt file |
-| 🎨 Modern Dark UI | Professional interactive web dashboard |
+| 🌐 GitHub Pages | Runs 100% in browser or with Python FastAPI backend |
+
 
 ---
 

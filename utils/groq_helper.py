@@ -17,9 +17,10 @@ load_dotenv()
 # Groq model priority list (best → fastest fallback)
 GROQ_MODELS = [
     "llama-3.3-70b-versatile",
-    "llama3-70b-8192",
-    "llama3-8b-8192",
+    "llama-3.1-8b-instant",
+    "llama-3.2-3b-preview",
 ]
+
 
 
 def call_groq(prompt: str, max_retries: int = 2) -> dict:

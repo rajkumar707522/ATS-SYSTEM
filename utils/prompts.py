@@ -132,3 +132,72 @@ CRITICAL INSTRUCTION: Return ONLY a raw JSON object. No markdown, no ```json fen
     "questions_to_ask_interviewer": ["<smart question 1>", "<smart question 2>", "<smart question 3>"]
 }}
 """
+
+
+def get_unified_analysis_prompt(resume_text: str, job_description: str) -> str:
+    """Unified prompt: Performs full ATS analysis in 1 fast API call."""
+    return f"""You are an expert ATS (Applicant Tracking System), senior technical recruiter, and career advisor with 15+ years of experience.
+
+TASK: Thoroughly analyze the candidate's resume against the target job description and return a comprehensive, structured JSON report.
+
+JOB DESCRIPTION:
+{job_description}
+
+RESUME TEXT:
+{resume_text}
+
+CRITICAL INSTRUCTION: Return ONLY a raw JSON object. Do NOT include markdown blocks, code fences (no ```), or explanatory text before/after.
+
+The JSON MUST strictly follow this exact structure:
+{{
+    "review": {{
+        "ats_score": <integer 0-100>,
+        "resume_summary": "<2-3 sentence summary of candidate background>",
+        "strengths": ["<strength 1>", "<strength 2>", "<strength 3>", "<strength 4>", "<strength 5>"],
+        "weaknesses": ["<weakness 1>", "<weakness 2>", "<weakness 3>"],
+        "overall_verdict": "<1-2 sentence overall verdict>"
+    }},
+    "keywords": {{
+        "missing_keywords": ["<up to 15 missing keywords/skills>"],
+        "present_keywords": ["<up to 15 present keywords/skills>"],
+        "critical_missing": ["<top 3 most vital missing skills>"],
+        "keyword_match_percentage": <integer 0-100>
+    }},
+    "skills": {{
+        "programming_languages": ["<lang 1>", "<lang 2>"],
+        "frameworks_libraries": ["<framework 1>", "<framework 2>"],
+        "databases": ["<db 1>", "<db 2>"],
+        "cloud_devops": ["<tool 1>", "<tool 2>"],
+        "ai_ml_tools": ["<tool 1>", "<tool 2>"],
+        "soft_skills": ["<skill 1>", "<skill 2>"],
+        "certifications": ["<cert 1>", "<cert 2>"],
+        "other_tools": ["<tool 1>", "<tool 2>"]
+    }},
+    "improvements": {{
+        "immediate_actions": [
+            {{"action": "<action title>", "detail": "<specific actionable advice>"}},
+            {{"action": "<action title>", "detail": "<specific actionable advice>"}},
+            {{"action": "<action title>", "detail": "<specific actionable advice>"}}
+        ],
+        "skills_to_learn": [
+            {{"skill": "<skill>", "reason": "<why needed>", "resource": "<recommended resource>"}},
+            {{"skill": "<skill>", "reason": "<why needed>", "resource": "<recommended resource>"}},
+            {{"skill": "<skill>", "reason": "<why needed>", "resource": "<recommended resource>"}}
+        ],
+        "resume_formatting_tips": ["<tip 1>", "<tip 2>", "<tip 3>"],
+        "career_path_suggestion": "<1-2 sentence career path advice>"
+    }},
+    "interview": {{
+        "technical_questions": [
+            {{"question": "<question>", "difficulty": "Easy|Medium|Hard", "tip": "<answering strategy>"}},
+            {{"question": "<question>", "difficulty": "Easy|Medium|Hard", "tip": "<answering strategy>"}},
+            {{"question": "<question>", "difficulty": "Easy|Medium|Hard", "tip": "<answering strategy>"}}
+        ],
+        "behavioral_questions": [
+            {{"question": "<question>", "framework": "STAR"}},
+            {{"question": "<question>", "framework": "STAR"}}
+        ],
+        "questions_to_ask_interviewer": ["<question 1>", "<question 2>", "<question 3>"]
+    }}
+}}
+"""

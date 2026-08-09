@@ -102,7 +102,13 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         const arrayBuffer = await file.arrayBuffer();
-        const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+        let pdf;
+        try {
+            pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+        } catch (e) {
+            // Fallback for browsers with worker restrictions
+            pdf = await pdfjsLib.getDocument({ data: arrayBuffer, disableWorker: true }).promise;
+        }
 
         const pageTexts = [];
         for (let i = 1; i <= pdf.numPages; i++) {
@@ -123,8 +129,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // ── Groq API Direct Call ──────────────────────────────────────
     const GROQ_MODELS = [
         'llama-3.3-70b-versatile',
-        'llama3-70b-8192',
-        'llama3-8b-8192',
+        'llama-3.1-8b-instant',
+        'llama-3.2-3b-preview',
     ];
 
     async function callGroq(prompt, apiKey) {
@@ -184,15 +190,17 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function parseGroqJson(raw) {
+        if (!raw) throw new Error('Empty response from AI.');
         let text = raw.trim();
-        // Strip ```json...``` or ```...``` fences
-        if (text.startsWith('```')) {
-            text = text.replace(/^```[a-zA-Z]*\n?/, '').replace(/\n?```$/, '').trim();
-        }
+
+        // Strip ```json ... ``` or ``` ... ``` fences
+        text = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+
         try {
             const parsed = JSON.parse(text);
             if (typeof parsed === 'object' && parsed !== null) return parsed;
         } catch (_) {}
+
         // Fallback: extract first complete {...} block
         const s = text.indexOf('{');
         const e = text.lastIndexOf('}') + 1;
@@ -205,7 +213,68 @@ document.addEventListener('DOMContentLoaded', () => {
         throw new Error('Could not parse JSON response from Groq.');
     }
 
-    // ── AI Prompts (ported from Python utils/prompts.py) ──────────
+    // ── Unified Fast Single Prompt ────────────────────────────────
+    function promptUnified(resume, jd) {
+        return `You are an expert ATS (Applicant Tracking System), senior recruiter, and resume advisor.
+
+TASK: Perform a complete analysis of the candidate's resume against the job description and return a comprehensive structured JSON response.
+
+JOB DESCRIPTION:
+${jd}
+
+RESUME TEXT:
+${resume}
+
+CRITICAL INSTRUCTION: Return ONLY a raw JSON object. No markdown, no \`\`\`json fences, no extra text.
+The JSON must follow this exact structure:
+{
+    "review": {
+        "ats_score": 80,
+        "resume_summary": "2-3 sentence professional summary of candidate",
+        "strengths": ["strength 1", "strength 2", "strength 3", "strength 4", "strength 5"],
+        "weaknesses": ["weakness 1", "weakness 2", "weakness 3"],
+        "overall_verdict": "1-2 sentence overall verdict"
+    },
+    "keywords": {
+        "missing_keywords": ["missing skill 1", "missing skill 2"],
+        "present_keywords": ["present skill 1", "present skill 2"],
+        "critical_missing": ["critical missing skill 1", "critical missing skill 2"],
+        "keyword_match_percentage": 75
+    },
+    "skills": {
+        "programming_languages": ["Language 1"],
+        "frameworks_libraries": ["Framework 1"],
+        "databases": ["Database 1"],
+        "cloud_devops": ["Tool 1"],
+        "ai_ml_tools": ["Tool 1"],
+        "soft_skills": ["Skill 1"],
+        "certifications": ["Cert 1"],
+        "other_tools": ["Tool 1"]
+    },
+    "improvements": {
+        "immediate_actions": [
+            {"action": "Action 1 Title", "detail": "Specific actionable steps"}
+        ],
+        "skills_to_learn": [
+            {"skill": "Skill Name", "reason": "Why needed", "resource": "Learning resource"}
+        ],
+        "resume_formatting_tips": ["Tip 1", "Tip 2"],
+        "career_path_suggestion": "1-2 sentences on career trajectory"
+    },
+    "interview": {
+        "technical_questions": [
+            {"question": "Question text", "difficulty": "Medium", "tip": "Answering strategy"}
+        ],
+        "behavioral_questions": [
+            {"question": "Question text", "framework": "STAR"}
+        ],
+        "questions_to_ask_interviewer": ["Question 1"]
+    }
+}`;
+    }
+
+    // ── AI Prompts (Individual fallbacks) ──────────
+
     function promptReview(resume, jd) {
         return `You are an expert ATS (Applicant Tracking System) and professional resume reviewer with 15+ years of HR experience.
 
@@ -436,6 +505,163 @@ CRITICAL INSTRUCTION: Return ONLY a raw JSON object. No markdown, no \`\`\`json 
         loadingInterval = null;
     }
 
+    // ── Test API Key & Demo Mode Listeners ────────────────────────
+    const testApiBtn    = document.getElementById('test-api-btn');
+    const apiTestStatus = document.getElementById('api-test-status');
+    const demoBtn       = document.getElementById('demo-btn');
+    const demoModalBtn  = document.getElementById('demo-modal-btn');
+
+    testApiBtn?.addEventListener('click', async () => {
+        const key = apiKeyInput?.value.trim() || getApiKey();
+        if (!key) {
+            if (apiTestStatus) {
+                apiTestStatus.textContent = '❌ Please enter an API key first.';
+                apiTestStatus.style.color = '#ff8888';
+                apiTestStatus.classList.remove('hidden');
+            }
+            return;
+        }
+
+        if (apiTestStatus) {
+            apiTestStatus.textContent = '⏳ Testing connection to Groq API...';
+            apiTestStatus.style.color = '#a0a8ff';
+            apiTestStatus.classList.remove('hidden');
+        }
+
+        try {
+            const result = await callGroq('Return ONLY this JSON with no extra text: {"status": "ok"}', key);
+            if (result && result.status === 'ok') {
+                if (apiTestStatus) {
+                    apiTestStatus.textContent = '✅ API Key is valid and working!';
+                    apiTestStatus.style.color = '#00C851';
+                }
+            } else {
+                throw new Error('Unexpected API response format.');
+            }
+        } catch (err) {
+            if (apiTestStatus) {
+                apiTestStatus.textContent = '❌ Key test failed: ' + err.message;
+                apiTestStatus.style.color = '#ff8888';
+            }
+        }
+    });
+
+    const SAMPLE_DEMO_DATA = {
+        review: {
+            ats_score: 82,
+            resume_summary: "Experienced Senior Full-Stack Engineer with strong background in Python, JavaScript, and cloud architectures. Demonstrates proven ability to build scalable REST APIs and modern reactive frontends.",
+            strengths: [
+                "Strong mastery of core backend technologies (Python, FastAPI, SQL)",
+                "Solid experience with modern frontend frameworks and responsive UI design",
+                "Proven track record of deploying applications with Docker and AWS",
+                "Clean project architecture and automated testing coverage",
+                "Clear, quantifiable achievement metrics on past projects"
+            ],
+            weaknesses: [
+                "Limited explicit mention of GraphQL and CI/CD workflow automation",
+                "Could add more details on system architecture performance tuning",
+                "Kubernetes and orchestration tools are not explicitly listed"
+            ],
+            overall_verdict: "Strong candidate for Senior Full-Stack and Backend roles. Minor resume tuning to emphasize cloud DevOps will further boost match score."
+        },
+        keywords: {
+            missing_keywords: ["Kubernetes", "GraphQL", "CI/CD Pipelines", "Terraform", "Redis", "Kafka", "Microservices"],
+            present_keywords: ["Python", "FastAPI", "React", "JavaScript", "AWS", "Docker", "SQL", "Git", "REST APIs", "HTML/CSS"],
+            critical_missing: ["Kubernetes", "GraphQL", "CI/CD Pipelines"],
+            keyword_match_percentage: 78
+        },
+        skills: {
+            programming_languages: ["Python", "JavaScript", "TypeScript", "SQL", "HTML/CSS"],
+            frameworks_libraries: ["FastAPI", "React", "Node.js", "Express", "TailwindCSS"],
+            databases: ["PostgreSQL", "MySQL", "SQLite", "MongoDB"],
+            cloud_devops: ["AWS (S3, EC2)", "Docker", "Git", "Linux", "Nginx"],
+            ai_ml_tools: ["Groq API", "OpenAI API", "PyTorch basics"],
+            soft_skills: ["Problem Solving", "Team Leadership", "Agile/Scrum", "Code Review"],
+            certifications: ["AWS Certified Developer - Associate"],
+            other_tools: ["Postman", "VS Code", "GitHub Actions"]
+        },
+        improvements: {
+            immediate_actions: [
+                { action: "Highlight CI/CD Experience", detail: "Add a bullet point under your main software engineer role showing experience with GitHub Actions or Jenkins." },
+                { action: "Quantify Achievements", detail: "Include numerical impact metrics (e.g., 'Reduced API response times by 35% using database query indexing')." },
+                { action: "Integrate Key Missing Skills", detail: "Naturally incorporate Kubernetes, GraphQL, or caching concepts into past project descriptions." }
+            ],
+            skills_to_learn: [
+                { skill: "Kubernetes (k8s)", reason: "Required by 70% of senior backend job descriptions.", resource: "Kubernetes Docs & FreeCodeCamp k8s Tutorial" },
+                { skill: "GraphQL", reason: "Highly valued for modern frontend-backend API contracts.", resource: "HowToGraphQL.com" }
+            ],
+            resume_formatting_tips: [
+                "Use a clean, single-column layout for optimal ATS parser reading.",
+                "Ensure action verbs start every accomplishment bullet point.",
+                "Keep file format as text-based PDF to avoid image-parsing issues."
+            ],
+            career_path_suggestion: "You are well-positioned for Lead Developer / Staff Engineer roles after expanding cloud orchestration skills."
+        },
+        interview: {
+            technical_questions: [
+                { question: "How do FastAPI's async endpoints differ from traditional synchronous WSGI applications?", difficulty: "Medium", tip: "Explain event loop non-blocking I/O vs thread workers." },
+                { question: "How would you optimize slow SQL queries in a high-concurrency production database?", difficulty: "Hard", tip: "Discuss EXPLAIN ANALYZE, indexing strategies, connection pooling, and caching." },
+                { question: "Explain how Docker container networking works between containerized services.", difficulty: "Medium", tip: "Mention bridge networks, DNS service resolution, and docker-compose networks." }
+            ],
+            behavioral_questions: [
+                { question: "Describe a situation where a critical API crashed in production and how you diagnosed and resolved it.", framework: "STAR" },
+                { question: "Tell me about a time you had a technical disagreement with a team member on architecture design.", framework: "STAR" }
+            ],
+            questions_to_ask_interviewer: [
+                "What does the current deployment pipeline look like for backend microservices?",
+                "How does the engineering team handle technical debt and refactoring velocity?",
+                "What are the highest-priority initiatives for this engineering team in the next quarter?"
+            ]
+        }
+    };
+
+    function runDemoMode() {
+        hideError();
+        apiModal?.classList.add('hidden');
+
+        document.getElementById('job-description').value =
+            "We are looking for a Senior Software Engineer with Python, React, JavaScript, AWS, FastAPI, Docker, and SQL experience to join our engineering team. Responsibilities include building scalable REST APIs, optimizing database queries, and leading key technical initiatives.";
+
+        fileNameDisplay.textContent = '📄 Senior_Software_Engineer_Resume.pdf (Sample Demo)';
+        fileNameDisplay.style.color = '#a0a8ff';
+
+        inputSection.classList.add('hidden');
+        dashboard.classList.add('hidden');
+        loadingSection.classList.remove('hidden');
+        startLoadingAnimation();
+
+        setTimeout(() => {
+            stopLoadingAnimation();
+            loadingSection.classList.add('hidden');
+
+            const meta = {
+                file_name: 'Senior_Software_Engineer_Resume.pdf',
+                pages: 2,
+                file_size_kb: 145.8,
+            };
+
+            currentReportText = buildTextReport(
+                document.getElementById('job-description').value,
+                SAMPLE_DEMO_DATA,
+                meta
+            );
+
+            renderResults(SAMPLE_DEMO_DATA, meta, null);
+            dashboard.classList.remove('hidden');
+
+            dashboard.querySelectorAll('.slide-up').forEach(el => {
+                el.style.animation = 'none';
+                void el.offsetHeight;
+                el.style.animation = '';
+            });
+
+            window.scrollTo({ top: dashboard.offsetTop - 20, behavior: 'smooth' });
+        }, 1200);
+    }
+
+    demoBtn?.addEventListener('click', runDemoMode);
+    demoModalBtn?.addEventListener('click', runDemoMode);
+
     // ── Form Submit ───────────────────────────────────────────────
     form.addEventListener('submit', async e => {
         e.preventDefault();
@@ -477,31 +703,38 @@ CRITICAL INSTRUCTION: Return ONLY a raw JSON object. No markdown, no \`\`\`json 
                 );
             }
 
-            // ── Step 2: Call Groq API for all 5 analyses ──────────
-            const tasks = [
-                { key: 'review',       fn: () => callGroq(promptReview(pdfData.text, jd), apiKey) },
-                { key: 'keywords',     fn: () => callGroq(promptKeywords(pdfData.text, jd), apiKey) },
-                { key: 'skills',       fn: () => callGroq(promptSkills(pdfData.text), apiKey) },
-                { key: 'improvements', fn: () => callGroq(promptImprovements(pdfData.text, jd), apiKey) },
-                { key: 'interview',    fn: () => callGroq(promptInterview(pdfData.text, jd), apiKey) },
-            ];
+            // ── Step 2: Single Fast Unified Groq API Call ────────
+            let results = {};
+            let errors  = {};
 
-            const results = {};
-            const errors  = {};
+            try {
+                const unifiedResponse = await callGroq(promptUnified(pdfData.text, jd), apiKey);
+                if (unifiedResponse && typeof unifiedResponse === 'object') {
+                    results = {
+                        review:       unifiedResponse.review       || {},
+                        keywords:     unifiedResponse.keywords     || {},
+                        skills:       unifiedResponse.skills       || {},
+                        improvements: unifiedResponse.improvements || {},
+                        interview:    unifiedResponse.interview    || {},
+                    };
+                }
+            } catch (err) {
+                errors.unified = err.message;
+                if (err.message.includes('Invalid Groq API key')) throw err;
+            }
 
-            // Sequential to respect Groq free-tier rate limits
-            for (const task of tasks) {
+            // Fallback: If unified call missed review, call promptReview directly
+            if (!results.review || Object.keys(results.review).length === 0) {
                 try {
-                    results[task.key] = await task.fn();
+                    results.review = await callGroq(promptReview(pdfData.text, jd), apiKey);
                 } catch (err) {
-                    errors[task.key] = err.message;
-                    results[task.key] = {};
+                    errors.review = err.message;
                     if (err.message.includes('Invalid Groq API key')) throw err;
                 }
             }
 
             if (!results.review || Object.keys(results.review).length === 0) {
-                const detail = errors.review || 'Unknown error.';
+                const detail = errors.unified || errors.review || 'Unknown API error.';
                 throw new Error(`AI analysis failed: ${detail}`);
             }
 
@@ -529,6 +762,7 @@ CRITICAL INSTRUCTION: Return ONLY a raw JSON object. No markdown, no \`\`\`json 
             window.scrollTo({ top: dashboard.offsetTop - 20, behavior: 'smooth' });
 
         } catch (err) {
+
             stopLoadingAnimation();
             loadingSection.classList.add('hidden');
             inputSection.classList.remove('hidden');

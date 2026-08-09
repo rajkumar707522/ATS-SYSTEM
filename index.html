@@ -46,10 +46,13 @@
                     </div>
                 </div>
 
-                <button type="submit" id="analyze-btn" class="glow-btn">
-                    <span class="btn-text">🚀 Analyze Resume with AI</span>
-                    <span class="spinner hidden"></span>
-                </button>
+                <div style="display:flex;gap:12px;margin-top:16px;flex-wrap:wrap">
+                    <button type="submit" id="analyze-btn" class="glow-btn" style="flex:1">
+                        <span class="btn-text">🚀 Analyze Resume with AI</span>
+                        <span class="spinner hidden"></span>
+                    </button>
+                    <button type="button" id="demo-btn" class="action-btn" style="padding:14px 20px;font-weight:600;background:rgba(160,168,255,0.15);border:1px solid rgba(160,168,255,0.4)">⚡ Try Demo Mode</button>
+                </div>
             </form>
             <div id="error-message" class="error-msg hidden"></div>
         </section>
@@ -194,12 +197,15 @@
             <input type="password" id="api-key-input" class="input-text"
                 placeholder="gsk_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
                 autocomplete="off" spellcheck="false">
-            <p style="font-size:0.78rem;color:#666;margin-bottom:16px;margin-top:-10px">
+            <p style="font-size:0.78rem;color:#666;margin-bottom:12px;margin-top:-10px">
                 🔒 Stored only in your browser's localStorage. Never sent to any third-party server.
             </p>
-            <div style="display:flex;gap:10px;justify-content:flex-end">
+            <div id="api-test-status" style="margin-bottom:14px;font-size:0.85rem;font-weight:500" class="hidden"></div>
+            <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap">
+                <button type="button" id="test-api-btn" class="action-btn">🧪 Test Key</button>
                 <button type="button" id="clear-api-btn" class="action-btn" style="color:#ff8888">Clear Key</button>
                 <button type="button" id="save-api-btn" class="action-btn download-btn">✓ Save Key</button>
+                <button type="button" id="demo-modal-btn" class="action-btn" style="background:rgba(160,168,255,0.2)">⚡ Try Demo Mode</button>
             </div>
         </div>
     </div>
@@ -207,3 +213,4 @@
     <script src="script.js"></script>
 </body>
 </html>
+

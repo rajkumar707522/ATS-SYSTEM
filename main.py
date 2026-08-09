@@ -28,6 +28,7 @@ from utils.prompts import (
     get_technical_skills_prompt,
     get_improvement_suggestions_prompt,
     get_interview_questions_prompt,
+    get_unified_analysis_prompt,
 )
 
 load_dotenv()
@@ -133,32 +134,36 @@ async def analyze_resume(
     # --- PDF metadata (uses same bytes, no double-read bug) ---
     pdf_metadata = get_pdf_metadata(file_bytes, resume.filename)
 
-    # --- Run all 5 Gemini analyses ---
+    # --- Run AI analysis (Single Unified Fast Call) ---
     results = {}
     errors = {}
 
-    analysis_tasks = [
-        ("review",       get_resume_review_prompt(resume_text, job_description)),
-        ("keywords",     get_missing_keywords_prompt(resume_text, job_description)),
-        ("skills",       get_technical_skills_prompt(resume_text)),
-        ("improvements", get_improvement_suggestions_prompt(resume_text, job_description)),
-        ("interview",    get_interview_questions_prompt(resume_text, job_description)),
-    ]
+    try:
+        raw_analysis = call_groq(get_unified_analysis_prompt(resume_text, job_description))
+        if isinstance(raw_analysis, dict):
+            results["review"] = raw_analysis.get("review", {})
+            results["keywords"] = raw_analysis.get("keywords", {})
+            results["skills"] = raw_analysis.get("skills", {})
+            results["improvements"] = raw_analysis.get("improvements", {})
+            results["interview"] = raw_analysis.get("interview", {})
+    except Exception as err:
+        errors["unified"] = str(err)
 
-    for key, prompt in analysis_tasks:
-        try:
-            results[key] = call_groq(prompt)
-        except Exception as e:
-            errors[key] = str(e)
-            results[key] = {}
-
-    # If the critical review analysis failed, return an error
+    # Fallback if unified call failed or missed review section
     if not results.get("review"):
-        error_detail = errors.get("review", "Unknown Groq error")
+        try:
+            results["review"] = call_groq(get_resume_review_prompt(resume_text, job_description))
+        except Exception as e:
+            errors["review"] = str(e)
+
+    # If critical review analysis still failed, return error
+    if not results.get("review"):
+        error_detail = errors.get("unified") or errors.get("review") or "Unknown Groq error"
         raise HTTPException(
             status_code=502,
             detail=f"AI analysis failed: {error_detail}"
         )
+
 
     # Build the text report and cache it server-side for download
     try:
