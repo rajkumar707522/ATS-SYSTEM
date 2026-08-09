@@ -1,9 +1,13 @@
 /**
- * script.js — ATS System Frontend
- * Compatible with FastAPI backend & GitHub Pages
+ * script.js — ATS System Frontend (Fully Client-Side)
+ * ─────────────────────────────────────────────────────
+ * • PDF text extraction: PDF.js (runs in browser, no server needed)
+ * • AI analysis: Groq API called directly via fetch()
+ * • No Python backend required — works on GitHub Pages
  */
 
 document.addEventListener('DOMContentLoaded', () => {
+
     // ── Element refs ──────────────────────────────────────────────
     const form            = document.getElementById('analyze-form');
     const fileInput       = document.getElementById('resume-file');
@@ -20,78 +24,305 @@ document.addEventListener('DOMContentLoaded', () => {
     const downloadBtn     = document.getElementById('download-btn');
     const analyzeAgainBtn = document.getElementById('analyze-again-btn');
 
-    // API Modal & Status refs
-    const apiModal        = document.getElementById('api-modal');
-    const configApiBtn    = document.getElementById('config-api-btn');
-    const closeModalBtn   = document.getElementById('close-modal-btn');
-    const saveApiBtn      = document.getElementById('save-api-btn');
-    const apiUrlInput     = document.getElementById('api-url-input');
-    const apiStatusDot    = document.getElementById('api-status-dot');
-    const apiStatusText   = document.getElementById('api-status-text');
+    // Modal & Status refs
+    const apiModal      = document.getElementById('api-modal');
+    const configApiBtn  = document.getElementById('config-api-btn');
+    const closeModalBtn = document.getElementById('close-modal-btn');
+    const saveApiBtn    = document.getElementById('save-api-btn');
+    const clearApiBtn   = document.getElementById('clear-api-btn');
+    const apiKeyInput   = document.getElementById('api-key-input');
+    const apiStatusDot  = document.getElementById('api-status-dot');
+    const apiStatusText = document.getElementById('api-status-text');
 
-    // Store report text for download
     let currentReportText = '';
 
-    // ── API Base URL Helper ────────────────────────────────────────
-    function getApiBaseUrl() {
-        const saved = localStorage.getItem('ATS_BACKEND_URL');
-        if (saved && saved.trim()) return saved.trim().replace(/\/+$/, '');
-        if (window.BACKEND_URL) return window.BACKEND_URL.trim().replace(/\/+$/, '');
-        if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' || window.location.port === '8000') {
-            return '';
+    // ── PDF.js Worker ─────────────────────────────────────────────
+    if (typeof pdfjsLib !== 'undefined') {
+        pdfjsLib.GlobalWorkerOptions.workerSrc =
+            'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+
+    // ── API Key Helpers ───────────────────────────────────────────
+    function getApiKey() {
+        return localStorage.getItem('GROQ_API_KEY') || '';
+    }
+
+    function updateApiStatus() {
+        const key = getApiKey();
+        if (key && key.trim().startsWith('gsk_')) {
+            apiStatusDot.className = 'status-dot online';
+            apiStatusText.textContent = 'Groq API: Ready ✓';
+        } else if (key && key.trim().length > 0) {
+            apiStatusDot.className = 'status-dot online';
+            apiStatusText.textContent = 'Groq API: Key Set';
+        } else {
+            apiStatusDot.className = 'status-dot';
+            apiStatusText.textContent = 'Groq API Key: Not Set';
         }
-        return 'http://localhost:8000';
     }
 
-    async function checkApiHealth() {
-        const baseUrl = getApiBaseUrl();
-        const displayUrl = baseUrl || 'http://localhost:8000';
-        if (apiStatusText) apiStatusText.textContent = `Backend: ${displayUrl}`;
-        
+    updateApiStatus();
+
+    // ── Modal Controls ────────────────────────────────────────────
+    configApiBtn?.addEventListener('click', () => {
+        if (apiKeyInput) apiKeyInput.value = getApiKey();
+        apiModal?.classList.remove('hidden');
+    });
+
+    closeModalBtn?.addEventListener('click', () => {
+        apiModal?.classList.add('hidden');
+    });
+
+    apiModal?.addEventListener('click', (e) => {
+        if (e.target === apiModal) apiModal.classList.add('hidden');
+    });
+
+    saveApiBtn?.addEventListener('click', () => {
+        const val = apiKeyInput?.value.trim() || '';
+        if (val) {
+            localStorage.setItem('GROQ_API_KEY', val);
+        } else {
+            localStorage.removeItem('GROQ_API_KEY');
+        }
+        apiModal?.classList.add('hidden');
+        updateApiStatus();
+    });
+
+    clearApiBtn?.addEventListener('click', () => {
+        localStorage.removeItem('GROQ_API_KEY');
+        if (apiKeyInput) apiKeyInput.value = '';
+        apiModal?.classList.add('hidden');
+        updateApiStatus();
+    });
+
+    // ── PDF Text Extraction (PDF.js) ──────────────────────────────
+    async function extractTextFromPdf(file) {
+        if (typeof pdfjsLib === 'undefined') {
+            throw new Error('PDF.js failed to load. Please check your internet connection and refresh the page.');
+        }
+
+        const arrayBuffer = await file.arrayBuffer();
+        const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+
+        const pageTexts = [];
+        for (let i = 1; i <= pdf.numPages; i++) {
+            const page = await pdf.getPage(i);
+            const content = await page.getTextContent();
+            const text = content.items.map(item => item.str).join(' ');
+            if (text.trim()) pageTexts.push(text.trim());
+        }
+
+        return {
+            text: pageTexts.join('\n\n'),
+            pages: pdf.numPages,
+            fileName: file.name,
+            fileSizeKb: Math.round(file.size / 1024 * 10) / 10,
+        };
+    }
+
+    // ── Groq API Direct Call ──────────────────────────────────────
+    const GROQ_MODELS = [
+        'llama-3.3-70b-versatile',
+        'llama3-70b-8192',
+        'llama3-8b-8192',
+    ];
+
+    async function callGroq(prompt, apiKey) {
+        let lastError = null;
+
+        for (const model of GROQ_MODELS) {
+            try {
+                const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${apiKey}`,
+                    },
+                    body: JSON.stringify({
+                        model,
+                        messages: [
+                            {
+                                role: 'system',
+                                content: 'You are a highly accurate JSON-only assistant. ' +
+                                    'You MUST respond with ONLY a valid JSON object. ' +
+                                    'No markdown, no code fences, no explanation. ' +
+                                    'Only raw JSON that starts with { and ends with }.',
+                            },
+                            { role: 'user', content: prompt },
+                        ],
+                        temperature: 0.2,
+                        max_tokens: 4096,
+                    }),
+                });
+
+                if (res.status === 401) {
+                    throw new Error('Invalid Groq API key. Please update your key in ⚙️ Set API Key.');
+                }
+                if (res.status === 429) {
+                    lastError = new Error('Rate limit hit on ' + model);
+                    continue; // Try next model
+                }
+                if (!res.ok) {
+                    const errJson = await res.json().catch(() => ({}));
+                    lastError = new Error(errJson.error?.message || `HTTP ${res.status}`);
+                    continue;
+                }
+
+                const data = await res.json();
+                const rawText = data.choices?.[0]?.message?.content?.trim();
+                if (!rawText) throw new Error('Empty response from ' + model);
+
+                return parseGroqJson(rawText);
+
+            } catch (err) {
+                if (err.message.includes('Invalid Groq API key')) throw err;
+                lastError = err;
+            }
+        }
+
+        throw lastError || new Error('All Groq models failed. Please try again.');
+    }
+
+    function parseGroqJson(raw) {
+        let text = raw.trim();
+        // Strip ```json...``` or ```...``` fences
+        if (text.startsWith('```')) {
+            text = text.replace(/^```[a-zA-Z]*\n?/, '').replace(/\n?```$/, '').trim();
+        }
         try {
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 4000);
-            const res = await fetch(`${baseUrl}/api/health`, { method: 'GET', signal: controller.signal });
-            clearTimeout(timeoutId);
-            if (res.ok) {
-                if (apiStatusDot) apiStatusDot.className = 'status-dot online';
-                if (apiStatusText) apiStatusText.textContent = `Online: ${displayUrl}`;
-                return true;
-            }
-        } catch (e) {}
-
-        if (apiStatusDot) apiStatusDot.className = 'status-dot';
-        if (apiStatusText) apiStatusText.textContent = `Offline: ${displayUrl}`;
-        return false;
+            const parsed = JSON.parse(text);
+            if (typeof parsed === 'object' && parsed !== null) return parsed;
+        } catch (_) {}
+        // Fallback: extract first complete {...} block
+        const s = text.indexOf('{');
+        const e = text.lastIndexOf('}') + 1;
+        if (s !== -1 && e > s) {
+            try {
+                const parsed = JSON.parse(text.slice(s, e));
+                if (typeof parsed === 'object' && parsed !== null) return parsed;
+            } catch (_) {}
+        }
+        throw new Error('Could not parse JSON response from Groq.');
     }
 
-    // Modal controls
-    if (configApiBtn) {
-        configApiBtn.addEventListener('click', () => {
-            if (apiUrlInput) apiUrlInput.value = getApiBaseUrl() || 'http://localhost:8000';
-            if (apiModal) apiModal.classList.remove('hidden');
-        });
-    }
-    if (closeModalBtn) {
-        closeModalBtn.addEventListener('click', () => {
-            if (apiModal) apiModal.classList.add('hidden');
-        });
-    }
-    if (saveApiBtn) {
-        saveApiBtn.addEventListener('click', async () => {
-            const val = apiUrlInput.value.trim();
-            if (val) {
-                localStorage.setItem('ATS_BACKEND_URL', val);
-            } else {
-                localStorage.removeItem('ATS_BACKEND_URL');
-            }
-            if (apiModal) apiModal.classList.add('hidden');
-            await checkApiHealth();
-        });
+    // ── AI Prompts (ported from Python utils/prompts.py) ──────────
+    function promptReview(resume, jd) {
+        return `You are an expert ATS (Applicant Tracking System) and professional resume reviewer with 15+ years of HR experience.
+
+TASK: Analyze the resume against the job description and return a structured JSON response.
+
+JOB DESCRIPTION:
+${jd}
+
+RESUME TEXT:
+${resume}
+
+CRITICAL INSTRUCTION: Return ONLY a raw JSON object. No markdown, no \`\`\`json fences, no extra text before or after.
+The JSON must follow this exact structure:
+{
+    "ats_score": <integer 0-100>,
+    "resume_summary": "<2-3 sentence professional summary of the candidate>",
+    "strengths": ["<strength 1>", "<strength 2>", "<strength 3>", "<strength 4>", "<strength 5>"],
+    "weaknesses": ["<weakness 1>", "<weakness 2>", "<weakness 3>"],
+    "overall_verdict": "<1-2 sentence overall assessment>"
+}
+
+Base the ATS score on: keyword match (40%), skills alignment (30%), experience relevance (20%), formatting quality (10%).`;
     }
 
-    // Check health on start
-    checkApiHealth();
+    function promptKeywords(resume, jd) {
+        return `You are an expert ATS keyword analyzer. Compare the resume to the job description and identify gaps.
+
+JOB DESCRIPTION:
+${jd}
+
+RESUME TEXT:
+${resume}
+
+CRITICAL INSTRUCTION: Return ONLY a raw JSON object. No markdown, no \`\`\`json fences, no extra text.
+{
+    "missing_keywords": ["<up to 15 missing keywords/skills>"],
+    "present_keywords": ["<up to 15 keywords found in resume>"],
+    "critical_missing": ["<top 3 most important missing skills>"],
+    "keyword_match_percentage": <integer 0-100>
+}
+
+Focus on: technical skills, tools, certifications, domain knowledge, role-specific terminology.`;
+    }
+
+    function promptSkills(resume) {
+        return `You are a technical recruiter and skills extractor. Analyze the resume and extract all technical skills.
+
+RESUME TEXT:
+${resume}
+
+CRITICAL INSTRUCTION: Return ONLY a raw JSON object. No markdown, no \`\`\`json fences, no extra text.
+{
+    "programming_languages": ["<language 1>", "<language 2>"],
+    "frameworks_libraries": ["<framework 1>", "<framework 2>"],
+    "databases": ["<db 1>", "<db 2>"],
+    "cloud_devops": ["<tool 1>", "<tool 2>"],
+    "ai_ml_tools": ["<tool 1>", "<tool 2>"],
+    "soft_skills": ["<skill 1>", "<skill 2>"],
+    "certifications": ["<cert 1>", "<cert 2>"],
+    "other_tools": ["<tool 1>", "<tool 2>"]
+}
+
+Return empty arrays [] for categories with no skills found. Never omit a key.`;
+    }
+
+    function promptImprovements(resume, jd) {
+        return `You are a professional career coach and resume expert. Provide specific, actionable advice.
+
+JOB DESCRIPTION:
+${jd}
+
+RESUME TEXT:
+${resume}
+
+CRITICAL INSTRUCTION: Return ONLY a raw JSON object. No markdown, no \`\`\`json fences, no extra text.
+{
+    "immediate_actions": [
+        {"action": "<action title>", "detail": "<specific steps to take>"},
+        {"action": "<action title>", "detail": "<specific steps to take>"},
+        {"action": "<action title>", "detail": "<specific steps to take>"}
+    ],
+    "skills_to_learn": [
+        {"skill": "<skill name>", "reason": "<why it matters for this role>", "resource": "<recommended learning resource>"},
+        {"skill": "<skill name>", "reason": "<why it matters for this role>", "resource": "<recommended learning resource>"},
+        {"skill": "<skill name>", "reason": "<why it matters for this role>", "resource": "<recommended learning resource>"}
+    ],
+    "resume_formatting_tips": ["<tip 1>", "<tip 2>", "<tip 3>"],
+    "career_path_suggestion": "<1-2 sentences about career trajectory>"
+}`;
+    }
+
+    function promptInterview(resume, jd) {
+        return `You are a senior technical interviewer. Generate questions based on the candidate's resume and job description.
+
+JOB DESCRIPTION:
+${jd}
+
+RESUME TEXT:
+${resume}
+
+CRITICAL INSTRUCTION: Return ONLY a raw JSON object. No markdown, no \`\`\`json fences, no extra text.
+{
+    "technical_questions": [
+        {"question": "<question>", "difficulty": "Easy|Medium|Hard", "tip": "<how to answer well>"},
+        {"question": "<question>", "difficulty": "Easy|Medium|Hard", "tip": "<how to answer well>"},
+        {"question": "<question>", "difficulty": "Easy|Medium|Hard", "tip": "<how to answer well>"},
+        {"question": "<question>", "difficulty": "Easy|Medium|Hard", "tip": "<how to answer well>"},
+        {"question": "<question>", "difficulty": "Easy|Medium|Hard", "tip": "<how to answer well>"}
+    ],
+    "behavioral_questions": [
+        {"question": "<behavioral question>", "framework": "STAR"},
+        {"question": "<behavioral question>", "framework": "STAR"},
+        {"question": "<behavioral question>", "framework": "STAR"}
+    ],
+    "questions_to_ask_interviewer": ["<smart question 1>", "<smart question 2>", "<smart question 3>"]
+}`;
+    }
 
     // ── Drag-and-Drop ─────────────────────────────────────────────
     ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(evt =>
@@ -148,69 +379,39 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
-    // ── Analyze Again button ──────────────────────────────────────
-    if (analyzeAgainBtn) {
-        analyzeAgainBtn.addEventListener('click', () => {
-            dashboard.classList.add('hidden');
-            inputSection.classList.remove('hidden');
-            // Reset file input
-            fileInput.value = '';
-            fileNameDisplay.textContent = 'Click to upload or drag and drop your PDF';
-            fileNameDisplay.style.color = '';
-            // Reset first tab
-            tabBtns.forEach((b, i) => b.classList.toggle('active', i === 0));
-            tabPanes.forEach((p, i) => p.classList.toggle('hidden', i !== 0));
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-        });
-    }
+    // ── Analyze Again ─────────────────────────────────────────────
+    analyzeAgainBtn?.addEventListener('click', () => {
+        dashboard.classList.add('hidden');
+        inputSection.classList.remove('hidden');
+        fileInput.value = '';
+        fileNameDisplay.textContent = 'Click to upload or drag and drop your PDF';
+        fileNameDisplay.style.color = '';
+        tabBtns.forEach((b, i) => b.classList.toggle('active', i === 0));
+        tabPanes.forEach((p, i) => p.classList.toggle('hidden', i !== 0));
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
 
-    // ── Download Report ───────────────────────────────────────────
-    if (downloadBtn) {
-        downloadBtn.addEventListener('click', async () => {
-            if (!currentReportText) {
-                showError('No report available to download.');
-                return;
-            }
-            try {
-                const apiBase = getApiBaseUrl();
+    // ── Download Report (client-side Blob) ────────────────────────
+    downloadBtn?.addEventListener('click', () => {
+        if (!currentReportText) {
+            showError('No report available to download.');
+            return;
+        }
+        const blob = new Blob([currentReportText], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'ats_analysis_report.txt';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    });
 
-                const response = await fetch(`${apiBase}/api/download-report`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        report_text: currentReportText,
-                        filename: 'ats_analysis_report.txt',
-                    }),
-                });
-                if (!response.ok) throw new Error('Download failed.');
-                const blob = await response.blob();
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = 'ats_analysis_report.txt';
-                document.body.appendChild(a);
-                a.click();
-                document.body.removeChild(a);
-                URL.revokeObjectURL(url);
-            } catch (err) {
-                // Fallback: client-side download
-                const blob = new Blob([currentReportText], { type: 'text/plain' });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = 'ats_analysis_report.txt';
-                document.body.appendChild(a);
-                a.click();
-                document.body.removeChild(a);
-                URL.revokeObjectURL(url);
-            }
-        });
-    }
-
-    // ── Loading steps animation ───────────────────────────────────
-    const LOADING_MESSAGES = [
-        '📄 Extracting resume text...',
-        '🔍 Calculating ATS score...',
+    // ── Loading Animation ─────────────────────────────────────────
+    const LOADING_MSGS = [
+        '📄 Extracting PDF text in browser...',
+        '🔍 Calculating ATS score with Groq AI...',
         '🔑 Analyzing keyword gaps...',
         '🛠️ Mapping technical skills...',
         '🚀 Generating improvement tips...',
@@ -222,19 +423,17 @@ document.addEventListener('DOMContentLoaded', () => {
     function startLoadingAnimation() {
         let step = 0;
         if (loadingSteps) {
-            loadingSteps.textContent = LOADING_MESSAGES[0];
+            loadingSteps.textContent = LOADING_MSGS[0];
             loadingInterval = setInterval(() => {
-                step = (step + 1) % LOADING_MESSAGES.length;
-                loadingSteps.textContent = LOADING_MESSAGES[step];
-            }, 2200);
+                step = (step + 1) % LOADING_MSGS.length;
+                loadingSteps.textContent = LOADING_MSGS[step];
+            }, 2500);
         }
     }
 
     function stopLoadingAnimation() {
-        if (loadingInterval) {
-            clearInterval(loadingInterval);
-            loadingInterval = null;
-        }
+        clearInterval(loadingInterval);
+        loadingInterval = null;
     }
 
     // ── Form Submit ───────────────────────────────────────────────
@@ -252,6 +451,14 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
+        const apiKey = getApiKey();
+        if (!apiKey) {
+            showError('Please set your Groq API key first — click ⚙️ Set API Key above. Get a free key at console.groq.com');
+            // Auto-open modal
+            apiModal?.classList.remove('hidden');
+            return;
+        }
+
         // UI: show loading
         inputSection.classList.add('hidden');
         dashboard.classList.add('hidden');
@@ -260,36 +467,62 @@ document.addEventListener('DOMContentLoaded', () => {
         startLoadingAnimation();
 
         try {
-            const formData = new FormData(form);
-            const apiBase = getApiBaseUrl();
+            // ── Step 1: Extract PDF text with PDF.js ──────────────
+            const pdfData = await extractTextFromPdf(fileInput.files[0]);
 
-            const response = await fetch(`${apiBase}/api/analyze`, {
-                method: 'POST',
-                body: formData,
-            }).catch(() => {
-                throw new Error('Could not connect to Python backend server. Please ensure "python main.py" is running locally at http://localhost:8000 or deploy your backend on Render.');
-            });
-
-            const data = await response.json();
-
-            if (!response.ok) {
-                throw new Error(data.detail || 'Analysis failed. Please try again.');
+            if (!pdfData.text || pdfData.text.trim().length < 100) {
+                throw new Error(
+                    'Could not extract sufficient text from this PDF. ' +
+                    'It may be a scanned/image-based PDF. Please use a text-based PDF.'
+                );
             }
 
-            // Store report for download
-            currentReportText = data.report_text || '';
+            // ── Step 2: Call Groq API for all 5 analyses ──────────
+            const tasks = [
+                { key: 'review',       fn: () => callGroq(promptReview(pdfData.text, jd), apiKey) },
+                { key: 'keywords',     fn: () => callGroq(promptKeywords(pdfData.text, jd), apiKey) },
+                { key: 'skills',       fn: () => callGroq(promptSkills(pdfData.text), apiKey) },
+                { key: 'improvements', fn: () => callGroq(promptImprovements(pdfData.text, jd), apiKey) },
+                { key: 'interview',    fn: () => callGroq(promptInterview(pdfData.text, jd), apiKey) },
+            ];
+
+            const results = {};
+            const errors  = {};
+
+            // Sequential to respect Groq free-tier rate limits
+            for (const task of tasks) {
+                try {
+                    results[task.key] = await task.fn();
+                } catch (err) {
+                    errors[task.key] = err.message;
+                    results[task.key] = {};
+                    if (err.message.includes('Invalid Groq API key')) throw err;
+                }
+            }
+
+            if (!results.review || Object.keys(results.review).length === 0) {
+                const detail = errors.review || 'Unknown error.';
+                throw new Error(`AI analysis failed: ${detail}`);
+            }
+
+            const metadata = {
+                file_name:    pdfData.fileName,
+                pages:        pdfData.pages,
+                file_size_kb: pdfData.fileSizeKb,
+            };
+
+            currentReportText = buildTextReport(jd, results, metadata);
 
             stopLoadingAnimation();
             loadingSection.classList.add('hidden');
 
-            renderResults(data.results, data.metadata, data.errors);
-
+            renderResults(results, metadata, errors);
             dashboard.classList.remove('hidden');
 
-            // Re-trigger animations
+            // Re-trigger slide-up animations
             dashboard.querySelectorAll('.slide-up').forEach(el => {
                 el.style.animation = 'none';
-                void el.offsetHeight; // force reflow
+                void el.offsetHeight;
                 el.style.animation = '';
             });
 
@@ -305,66 +538,143 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
+    // ── Text Report Builder ───────────────────────────────────────
+    function buildTextReport(jd, results, meta) {
+        const now    = new Date().toLocaleString('en-US', { dateStyle: 'long', timeStyle: 'short' });
+        const review = results.review       || {};
+        const kw     = results.keywords     || {};
+        const skills = results.skills       || {};
+        const imp    = results.improvements || {};
+        const intv   = results.interview    || {};
+
+        const score = Math.min(100, Math.max(0, parseInt(review.ats_score, 10) || 0));
+        const label = score >= 80 ? '🟢 Excellent Match' : score >= 60 ? '🟡 Good Match' : score >= 40 ? '🟠 Fair Match' : '🔴 Poor Match';
+        const sep70  = '='.repeat(70);
+        const dash40 = '-'.repeat(40);
+
+        const join = (arr) => (arr || []).join(', ') || 'None detected';
+
+        const lines = [
+            sep70,
+            '           ATS RESUME ANALYSIS REPORT',
+            '           Powered by Groq AI (Llama 3) · Client-Side',
+            sep70,
+            `Generated On  : ${now}`,
+            `Resume File   : ${meta.file_name || 'N/A'}`,
+            `Pages         : ${meta.pages || 'N/A'}`,
+            `File Size     : ${meta.file_size_kb || 'N/A'} KB`,
+            '',
+            '─'.repeat(70),
+            `  ATS SCORE: ${score}/100  |  ${label}`,
+            '─'.repeat(70),
+            '',
+            '📋 RESUME SUMMARY', dash40,
+            review.resume_summary || 'N/A',
+            '',
+            '💡 OVERALL VERDICT', dash40,
+            review.overall_verdict || 'N/A',
+            '',
+            '✅ STRENGTHS', dash40,
+            ...(review.strengths || []).map((s, i) => `  ${i + 1}. ${s}`),
+            '',
+            '⚠️  WEAKNESSES', dash40,
+            ...(review.weaknesses || []).map((w, i) => `  ${i + 1}. ${w}`),
+            '',
+            '🔑 KEYWORD ANALYSIS', dash40,
+            `Keyword Match : ${kw.keyword_match_percentage || 0}%`,
+            '',
+            'MISSING KEYWORDS:',
+            ...(kw.missing_keywords || []).map(k => `  ✗ ${k}`),
+            '',
+            'CRITICAL MISSING:',
+            ...(kw.critical_missing || []).map(k => `  ⚡ ${k}`),
+            '',
+            'PRESENT KEYWORDS:',
+            ...(kw.present_keywords || []).map(k => `  ✓ ${k}`),
+            '',
+            '🛠️  TECHNICAL SKILLS DETECTED', dash40,
+            `Programming   : ${join(skills.programming_languages)}`,
+            `Frameworks    : ${join(skills.frameworks_libraries)}`,
+            `Databases     : ${join(skills.databases)}`,
+            `Cloud/DevOps  : ${join(skills.cloud_devops)}`,
+            `AI/ML Tools   : ${join(skills.ai_ml_tools)}`,
+            `Soft Skills   : ${join(skills.soft_skills)}`,
+            `Certifications: ${join(skills.certifications)}`,
+            `Other Tools   : ${join(skills.other_tools)}`,
+            '',
+            '🚀 IMPROVEMENT SUGGESTIONS', dash40,
+            'IMMEDIATE ACTIONS:',
+            ...(imp.immediate_actions || []).map(it => `  ► ${it.action || ''}: ${it.detail || ''}`),
+            '',
+            'SKILLS TO LEARN:',
+            ...(imp.skills_to_learn || []).map(it => `  • ${it.skill || ''} — ${it.reason || ''} | Resource: ${it.resource || ''}`),
+            '',
+            'FORMATTING TIPS:',
+            ...(imp.resume_formatting_tips || []).map(t => `  → ${t}`),
+            ...(imp.career_path_suggestion ? ['', `CAREER PATH: ${imp.career_path_suggestion}`] : []),
+            '',
+            '🎤 INTERVIEW PREPARATION', dash40,
+            'TECHNICAL QUESTIONS:',
+            ...(intv.technical_questions || []).flatMap((q, i) => [
+                `  Q${i+1} [${q.difficulty || ''}]: ${q.question || ''}`,
+                `      Tip: ${q.tip || ''}`,
+                '',
+            ]),
+            'BEHAVIORAL QUESTIONS (STAR Method):',
+            ...(intv.behavioral_questions || []).map((q, i) => `  B${i+1}: ${q.question || ''}  [${q.framework || 'STAR'}]`),
+            '',
+            'QUESTIONS TO ASK INTERVIEWER:',
+            ...(intv.questions_to_ask_interviewer || []).map(q => `  ? ${q}`),
+            '',
+            sep70,
+            '  Report generated by ATS System | Powered by Groq AI (Llama 3)',
+            sep70,
+        ];
+
+        return lines.join('\n');
+    }
+
     // ── Render Results ────────────────────────────────────────────
     function renderResults(results, metadata, errors) {
-        // Partial error warnings
         if (errors && Object.keys(errors).length > 0) {
-            const failedSections = Object.keys(errors).join(', ');
-            showError(`⚠️ Some sections had issues (${failedSections}) but the rest loaded successfully.`, 'warning');
+            showError(`⚠️ Some sections had issues (${Object.keys(errors).join(', ')}) but the rest loaded.`, 'warning');
         }
 
-        // Score
         const review = results.review || {};
-        let score = parseInt(review.ats_score, 10);
-        if (isNaN(score)) score = 0;
+        let score = parseInt(review.ats_score, 10) || 0;
         score = Math.max(0, Math.min(100, score));
 
-        const scoreText   = document.getElementById('score-text');
-        const circlePath  = document.getElementById('score-circle-path');
-        const scoreLabel  = document.getElementById('score-label');
+        const scoreText  = document.getElementById('score-text');
+        const circlePath = document.getElementById('score-circle-path');
+        const scoreLabel = document.getElementById('score-label');
 
         scoreText.textContent = '0%';
         circlePath.style.strokeDasharray = '0, 100';
 
         // Animate score counter
-        const duration = 1200;
         const startTime = performance.now();
-        function animateScore(now) {
-            const elapsed = now - startTime;
-            const progress = Math.min(elapsed / duration, 1);
-            const eased = 1 - Math.pow(1 - progress, 3); // ease-out cubic
-            const current = Math.round(eased * score);
+        (function animateScore(now) {
+            const progress = Math.min((now - startTime) / 1200, 1);
+            const eased    = 1 - Math.pow(1 - progress, 3);
+            const current  = Math.round(eased * score);
             scoreText.textContent = current + '%';
             circlePath.style.strokeDasharray = `${eased * score}, 100`;
             if (progress < 1) requestAnimationFrame(animateScore);
-        }
-        requestAnimationFrame(animateScore);
+        })(startTime);
 
-        // Score color + label
-        if (score >= 80) {
-            circlePath.style.stroke = '#00C851';
-            scoreLabel.textContent = 'Excellent Match 🏆';
-            scoreLabel.style.color = '#00C851';
-        } else if (score >= 60) {
-            circlePath.style.stroke = '#ffbb33';
-            scoreLabel.textContent = 'Good Match ✅';
-            scoreLabel.style.color = '#ffbb33';
-        } else if (score >= 40) {
-            circlePath.style.stroke = '#FF8800';
-            scoreLabel.textContent = 'Fair Match ⚠️';
-            scoreLabel.style.color = '#FF8800';
-        } else {
-            circlePath.style.stroke = '#ff4444';
-            scoreLabel.textContent = 'Poor Match ❌';
-            scoreLabel.style.color = '#ff4444';
-        }
+        // Score color
+        const [color, label] = score >= 80 ? ['#00C851', 'Excellent Match 🏆']
+                             : score >= 60 ? ['#ffbb33', 'Good Match ✅']
+                             : score >= 40 ? ['#FF8800', 'Fair Match ⚠️']
+                             :               ['#ff4444', 'Poor Match ❌'];
+        circlePath.style.stroke = color;
+        scoreLabel.textContent  = label;
+        scoreLabel.style.color  = color;
 
         // Metadata badge
         if (metadata) {
-            const metaBadge = document.getElementById('file-meta');
-            if (metaBadge) {
-                metaBadge.textContent = `${metadata.file_name} · ${metadata.pages} page(s) · ${metadata.file_size_kb} KB`;
-            }
+            const badge = document.getElementById('file-meta');
+            if (badge) badge.textContent = `${metadata.file_name} · ${metadata.pages} page(s) · ${metadata.file_size_kb} KB`;
         }
 
         // Summary
@@ -375,97 +685,65 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // Keywords
         const kw = results.keywords || {};
-        let kwPct = parseInt(kw.keyword_match_percentage, 10);
-        if (isNaN(kwPct)) kwPct = 0;
-        setText('kw-match-text', kwPct + '%');
+        setText('kw-match-text', (parseInt(kw.keyword_match_percentage, 10) || 0) + '%');
         populateBadges('critical-missing', kw.critical_missing || [], 'badge orange');
-        populateBadges('missing-keywords', kw.missing_keywords || [], 'badge red');
-        populateBadges('present-keywords', kw.present_keywords || [], 'badge green');
+        populateBadges('missing-keywords', kw.missing_keywords  || [], 'badge red');
+        populateBadges('present-keywords', kw.present_keywords  || [], 'badge green');
 
         // Skills
         const skillsData = results.skills || {};
-        const skillsContainer = document.getElementById('skills-grid-container');
-        skillsContainer.innerHTML = '';
-        const categoryMap = {
-            '💻 Programming':     'programming_languages',
-            '🔧 Frameworks':      'frameworks_libraries',
-            '🗄️ Databases':        'databases',
-            '☁️ Cloud/DevOps':     'cloud_devops',
-            '🤖 AI/ML Tools':     'ai_ml_tools',
-            '🌟 Soft Skills':     'soft_skills',
-            '📜 Certifications':  'certifications',
-            '🛠️ Other Tools':      'other_tools',
+        const sc = document.getElementById('skills-grid-container');
+        sc.innerHTML = '';
+        const catMap = {
+            '💻 Programming':    'programming_languages',
+            '🔧 Frameworks':     'frameworks_libraries',
+            '🗄️ Databases':       'databases',
+            '☁️ Cloud/DevOps':    'cloud_devops',
+            '🤖 AI/ML Tools':    'ai_ml_tools',
+            '🌟 Soft Skills':    'soft_skills',
+            '📜 Certifications': 'certifications',
+            '🛠️ Other Tools':     'other_tools',
         };
         let hasSkills = false;
-        for (const [title, key] of Object.entries(categoryMap)) {
+        for (const [title, key] of Object.entries(catMap)) {
             const items = skillsData[key];
             if (items && items.length > 0) {
                 hasSkills = true;
-                const catDiv = document.createElement('div');
-                catDiv.className = 'skill-category';
-                catDiv.innerHTML = `<h5>${title}</h5><div class="badge-container"></div>`;
-                const bc = catDiv.querySelector('.badge-container');
+                const div = document.createElement('div');
+                div.className = 'skill-category';
+                div.innerHTML = `<h5>${title}</h5><div class="badge-container"></div>`;
+                const bc = div.querySelector('.badge-container');
                 items.forEach(s => {
                     const span = document.createElement('span');
                     span.className = 'badge purple';
                     span.textContent = s;
                     bc.appendChild(span);
                 });
-                skillsContainer.appendChild(catDiv);
+                sc.appendChild(div);
             }
         }
-        if (!hasSkills) {
-            skillsContainer.innerHTML = '<p style="color:#888">No skills detected.</p>';
-        }
+        if (!hasSkills) sc.innerHTML = '<p style="color:#888">No skills detected.</p>';
 
         // Improvements
         const imp = results.improvements || {};
-        const immediateContainer = document.getElementById('immediate-actions');
-        immediateContainer.innerHTML = '';
-        (imp.immediate_actions || []).forEach(item => {
-            if (typeof item !== 'object') return;
-            const div = document.createElement('div');
-            div.className = 'action-item';
-            div.innerHTML = `
-                <div class="action-title">► ${escapeHtml(item.action || '')}</div>
-                <div class="action-detail">${escapeHtml(item.detail || '')}</div>`;
-            immediateContainer.appendChild(div);
-        });
-
-        const learnContainer = document.getElementById('skills-to-learn');
-        learnContainer.innerHTML = '';
-        (imp.skills_to_learn || []).forEach(item => {
-            if (typeof item !== 'object') return;
-            const div = document.createElement('div');
-            div.className = 'action-item';
-            div.innerHTML = `
-                <div class="action-title">🎯 ${escapeHtml(item.skill || '')}</div>
-                <div class="action-detail">
-                    <b>Why:</b> ${escapeHtml(item.reason || '')}<br>
-                    <b>Resource:</b> ${escapeHtml(item.resource || '')}
-                </div>`;
-            learnContainer.appendChild(div);
-        });
-
-        const formTipsContainer = document.getElementById('formatting-tips');
-        if (formTipsContainer) {
-            formTipsContainer.innerHTML = '';
-            (imp.resume_formatting_tips || []).forEach(tip => {
-                const li = document.createElement('li');
-                li.textContent = tip;
-                formTipsContainer.appendChild(li);
-            });
-        }
-
+        renderActionItems('immediate-actions', imp.immediate_actions || [], item =>
+            `<div class="action-title">► ${escapeHtml(item.action || '')}</div>
+             <div class="action-detail">${escapeHtml(item.detail || '')}</div>`
+        );
+        renderActionItems('skills-to-learn', imp.skills_to_learn || [], item =>
+            `<div class="action-title">🎯 ${escapeHtml(item.skill || '')}</div>
+             <div class="action-detail"><b>Why:</b> ${escapeHtml(item.reason || '')}<br><b>Resource:</b> ${escapeHtml(item.resource || '')}</div>`
+        );
+        populateList('formatting-tips', imp.resume_formatting_tips || []);
         setText('career-path-text', imp.career_path_suggestion || '');
 
         // Interview
         const intv = results.interview || {};
-        const techContainer = document.getElementById('technical-questions');
-        techContainer.innerHTML = '';
+        const tc = document.getElementById('technical-questions');
+        tc.innerHTML = '';
         (intv.technical_questions || []).forEach((q, i) => {
             if (typeof q !== 'object') return;
-            const diffClass = {Easy: 'green', Medium: 'orange', Hard: 'red'}[q.difficulty] || 'purple';
+            const diffClass = { Easy: 'green', Medium: 'orange', Hard: 'red' }[q.difficulty] || 'purple';
             const div = document.createElement('div');
             div.className = 'question-item';
             div.innerHTML = `
@@ -474,11 +752,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     <span class="badge ${diffClass}" style="font-size:0.7rem;margin-left:6px">${escapeHtml(q.difficulty || '')}</span>
                 </div>
                 <div class="action-detail">💡 <b>Tip:</b> ${escapeHtml(q.tip || '')}</div>`;
-            techContainer.appendChild(div);
+            tc.appendChild(div);
         });
 
-        const behavContainer = document.getElementById('behavioral-questions');
-        behavContainer.innerHTML = '';
+        const bc2 = document.getElementById('behavioral-questions');
+        bc2.innerHTML = '';
         (intv.behavioral_questions || []).forEach((q, i) => {
             if (typeof q !== 'object') return;
             const div = document.createElement('div');
@@ -486,18 +764,10 @@ document.addEventListener('DOMContentLoaded', () => {
             div.innerHTML = `
                 <div class="action-title">B${i + 1}: ${escapeHtml(q.question || '')}</div>
                 <div class="action-detail">Framework: <span style="color:#a0a8ff">${escapeHtml(q.framework || 'STAR')}</span></div>`;
-            behavContainer.appendChild(div);
+            bc2.appendChild(div);
         });
 
-        const askContainer = document.getElementById('questions-to-ask');
-        if (askContainer) {
-            askContainer.innerHTML = '';
-            (intv.questions_to_ask_interviewer || []).forEach(q => {
-                const li = document.createElement('li');
-                li.textContent = q;
-                askContainer.appendChild(li);
-            });
-        }
+        populateList('questions-to-ask', intv.questions_to_ask_interviewer || []);
     }
 
     // ── Helpers ───────────────────────────────────────────────────
@@ -529,6 +799,19 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    function renderActionItems(id, items, htmlFn) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.innerHTML = '';
+        items.forEach(item => {
+            if (typeof item !== 'object') return;
+            const div = document.createElement('div');
+            div.className = 'action-item';
+            div.innerHTML = htmlFn(item);
+            el.appendChild(div);
+        });
+    }
+
     function escapeHtml(str) {
         return String(str)
             .replace(/&/g, '&amp;')
@@ -552,4 +835,5 @@ document.addEventListener('DOMContentLoaded', () => {
         btnText.textContent = isLoading ? 'Analyzing...' : '🚀 Analyze Resume with AI';
         spinner.classList.toggle('hidden', !isLoading);
     }
+
 });

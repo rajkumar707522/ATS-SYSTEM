@@ -4,19 +4,22 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ATS System | AI Resume Scanner</title>
+    <meta name="description" content="AI-powered ATS resume scanner. Analyze your resume against any job description using Groq Llama 3. Get ATS scores, keyword gaps, skill maps, and interview prep — instantly.">
     <link rel="stylesheet" href="style.css">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Outfit:wght@400;600;800;900&display=swap" rel="stylesheet">
+    <!-- PDF.js for client-side PDF text extraction -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 </head>
 <body>
     <div class="glow-bg"></div>
 
     <header>
         <div class="logo">🎯 ATS System</div>
-        <p class="tagline">AI-Powered Resume Analysis — Groq Llama 3</p>
+        <p class="tagline">AI-Powered Resume Analysis — Groq Llama 3 · 100% in your browser</p>
         <div class="api-status-bar">
             <span id="api-status-dot" class="status-dot"></span>
-            <span id="api-status-text">Checking backend status...</span>
-            <button type="button" id="config-api-btn" class="api-config-btn">⚙️ Settings</button>
+            <span id="api-status-text">Groq API Key: Not Set</span>
+            <button type="button" id="config-api-btn" class="api-config-btn">⚙️ Set API Key</button>
         </div>
     </header>
 
@@ -175,20 +178,28 @@
         </section>
     </main>
 
-    <!-- ── BACKEND API SETTINGS MODAL ── -->
+    <!-- ── GROQ API KEY MODAL ── -->
     <div id="api-modal" class="modal-overlay hidden">
         <div class="glass-card modal-card">
             <div class="modal-header">
-                <h3 class="card-title" style="margin:0">⚙️ Backend API Configuration</h3>
+                <h3 class="card-title" style="margin:0">⚙️ Groq API Key</h3>
                 <button type="button" id="close-modal-btn" class="modal-close">&times;</button>
             </div>
-            <p style="font-size:0.88rem;color:#aaa;margin-bottom:12px">
-                Set your Python FastAPI backend server URL. If running locally, use <code>http://localhost:8000</code>.
+            <p style="font-size:0.88rem;color:#aaa;margin-bottom:14px">
+                This app runs <strong style="color:#a0a8ff">100% in your browser</strong> — no server needed.
+                Enter your free Groq API key to enable AI analysis.
+                Get one at <a href="https://console.groq.com" target="_blank" rel="noopener" style="color:#a0a8ff">console.groq.com</a>.
             </p>
-            <label for="api-url-input" style="font-size:0.85rem;color:#fff;font-weight:600">Backend API URL:</label>
-            <input type="url" id="api-url-input" class="input-text" placeholder="http://localhost:8000" value="http://localhost:8000">
+            <label for="api-key-input" style="font-size:0.85rem;color:#fff;font-weight:600">Groq API Key:</label>
+            <input type="password" id="api-key-input" class="input-text"
+                placeholder="gsk_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                autocomplete="off" spellcheck="false">
+            <p style="font-size:0.78rem;color:#666;margin-bottom:16px;margin-top:-10px">
+                🔒 Stored only in your browser's localStorage. Never sent to any third-party server.
+            </p>
             <div style="display:flex;gap:10px;justify-content:flex-end">
-                <button type="button" id="save-api-btn" class="action-btn download-btn">Save & Check</button>
+                <button type="button" id="clear-api-btn" class="action-btn" style="color:#ff8888">Clear Key</button>
+                <button type="button" id="save-api-btn" class="action-btn download-btn">✓ Save Key</button>
             </div>
         </div>
     </div>
