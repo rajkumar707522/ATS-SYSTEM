@@ -1,6 +1,6 @@
 # 🎯 ATS_SYSTEM — AI-Powered Resume Scanner
 
-> Analyze your resume against any job description using Google Gemini 1.5 Flash AI.
+> Analyze your resume against any job description using AI (Groq Llama 3 / Gemini).
 > Get ATS scores, keyword gaps, skill maps, improvement suggestions, and interview prep — instantly.
 
 ---
@@ -15,29 +15,21 @@
 | 💡 Improvement Tips | Actionable resume enhancement advice |
 | 🎤 Interview Prep | AI-generated technical & behavioral questions |
 | 📥 Report Download | Full analysis as a downloadable .txt file |
-| 🎨 Modern Dark UI | Professional dashboard with animated cards |
+| 🎨 Modern Dark UI | Professional interactive web dashboard |
 
 ---
 
 ## 🚀 Quick Start
 
-### Step 1 — Get a Gemini API Key (Free)
+### Step 1 — Get an API Key
 
-1. Visit [https://aistudio.google.com/app/apikey](https://aistudio.google.com/app/apikey)
-2. Sign in with your Google account
-3. Click **"Create API Key"**
-4. Copy the key
+- **Groq API Key (Free):** Visit [https://console.groq.com](https://console.groq.com) and create an API key.
 
 ---
 
 ### Step 2 — Clone / Download the Project
 
 ```bash
-# If using git
-git clone https://github.com/yourusername/ATS_SYSTEM.git
-cd ATS_SYSTEM
-
-# Or just download and unzip, then navigate to the folder
 cd ATS_SYSTEM
 ```
 
@@ -67,15 +59,10 @@ pip install -r requirements.txt
 
 ### Step 5 — Configure API Key
 
-```bash
-# Copy the example env file
-cp .env.example .env
-```
-
-Open `.env` in any text editor and replace the placeholder:
+Create or edit `.env` in the root folder:
 
 ```env
-GEMINI_API_KEY=your_actual_gemini_api_key_here
+GROQ_API_KEY=your_actual_groq_api_key_here
 ```
 
 ---
@@ -83,10 +70,12 @@ GEMINI_API_KEY=your_actual_gemini_api_key_here
 ### Step 6 — Run the App
 
 ```bash
-streamlit run app.py
+python main.py
+# Or using uvicorn directly:
+# uvicorn main:app --reload --port 8000
 ```
 
-The app opens automatically at **http://localhost:8501**
+The app opens at **http://localhost:8000**
 
 ---
 
@@ -95,61 +84,56 @@ The app opens automatically at **http://localhost:8501**
 ```
 ATS_SYSTEM/
 │
-├── app.py                    ← Main Streamlit application
+├── main.py                   ← FastAPI backend server
 ├── requirements.txt          ← Python dependencies
-├── .env.example              ← API key template
-├── README.md                 ← This file
+├── .env                      ← API keys and configuration
+├── README.md                 ← Project documentation
 │
 ├── utils/
 │   ├── __init__.py
 │   ├── pdf_reader.py         ← PDF text extraction (pdfplumber)
-│   ├── prompts.py            ← All 5 Gemini prompt templates
-│   ├── gemini_helper.py      ← Gemini API client & JSON parser
+│   ├── prompts.py            ← Gemini & Groq prompt templates
+│   ├── groq_helper.py        ← Groq API client & JSON parser
 │   └── ats_calculator.py     ← Score logic & report generator
 │
-├── components/
-│   ├── __init__.py
-│   ├── navbar.py             ← Sidebar navigation
-│   └── result_cards.py       ← All result UI cards
-│
-├── assets/                   ← Static assets (optional)
-└── reports/                  ← Auto-generated reports (optional)
+└── static/                   ← Frontend static files
+    ├── index.html            ← Modern Dashboard UI
+    ├── style.css             ← Custom CSS styling
+    └── script.js             ← Frontend API integration logic
 ```
 
 ---
 
 ## 🧪 How to Test
 
-1. Open the app in your browser
-2. Paste a sample job description (e.g., from LinkedIn or Indeed)
-3. Upload a resume PDF
-4. Click **"Analyze Resume with AI"**
-5. Wait ~15–30 seconds for all 5 AI analyses to complete
-6. Review your ATS Score, Keywords, Skills, Suggestions, and Interview Prep
-7. Download the full report
+1. Open **http://localhost:8000** in your browser.
+2. Paste a job description into the input text area.
+3. Upload a PDF resume.
+4. Click **"Analyze Resume with AI"**.
+5. View ATS score, keyword analysis, extracted skills, suggestions, and interview prep.
+6. Click **"Download Full Report"** to save the results.
 
 ---
 
 ## 🔧 Tech Stack
 
 - **Python 3.9+**
-- **Streamlit** — Web UI framework
-- **Google Gemini 1.5 Flash** — AI analysis engine
+- **FastAPI & Uvicorn** — Web API framework & server
+- **Groq AI (Llama 3.3 70B)** — Fast AI analysis engine
 - **pdfplumber** — PDF text extraction
 - **python-dotenv** — Environment variable management
-- **google-generativeai** — Official Gemini SDK
 
 ---
 
-## ⚠️ Troubleshooting
+## ⚠️ Troubleshooting Guide
 
-| Problem | Solution |
-|---|---|
-| `GEMINI_API_KEY not found` | Check your `.env` file exists and key is correct |
-| `PDF extraction failed` | Ensure PDF is text-based (not scanned image) |
-| `Gemini returned invalid JSON` | Retry — occasional model formatting issue |
-| `Module not found` | Run `pip install -r requirements.txt` again |
-| App won't start | Ensure Python 3.9+ and Streamlit installed |
+| Problem | Cause | Solution |
+|---|---|---|
+| `GEMINI_API_KEY not found` / `GROQ_API_KEY not found` | `.env` file missing or key is not set properly | Create `.env` in the project root directory and add `GROQ_API_KEY=gsk_...` or `GEMINI_API_KEY=...` |
+| `PDF extraction failed` | Scanned/image-based PDF or corrupted file | Ensure PDF is text-based (test by selecting text in your PDF viewer). Convert scanned PDFs with OCR before uploading. |
+| `Gemini / Groq returned invalid JSON` | Model response formatting mismatch | Retry the analysis. The backend includes auto-retries and fallback parsers for Markdown/fences. |
+| `Module not found` | Missing dependencies or virtual environment not activated | Activate virtual environment (`venv\Scripts\activate` on Windows) and run `pip install -r requirements.txt`. |
+| `App won’t start` | Python version mismatch or missing dependencies | Ensure Python 3.9+ is installed and dependencies are installed. Run `python main.py` or `uvicorn main:app --reload`. |
 
 ---
 
@@ -157,8 +141,3 @@ ATS_SYSTEM/
 
 MIT License — Free to use, modify, and distribute.
 
----
-
-## 🙏 Credits
-
-Built with ❤️ using [Google Gemini AI](https://deepmind.google/technologies/gemini/) and [Streamlit](https://streamlit.io/).
